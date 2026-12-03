@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Vibration } from 'react-native';
 // bundle de navegador do mqtt.js: funciona no Metro/Expo Go (WebSocket nativo do RN)
 // @ts-ignore
 import mqtt from 'mqtt/dist/mqtt.esm';
-import { Ativo, Decisao, MAX_HISTORICO, MAX_PONTOS, Settings, TOPICO } from './config';
+import { AcaoManutencao, Ativo, Decisao, MAX_HISTORICO, MAX_PONTOS, Settings, TOPICO, topicoComando } from './config';
 
 export type Status = 'conectando' | 'online' | 'offline' | 'erro';
 
@@ -15,6 +15,8 @@ export function useMqtt(settings: Settings | null, alertas: boolean) {
   const [ativos, setAtivos] = useState<Record<string, Ativo>>({});
   const alertasRef = useRef(alertas);
   alertasRef.current = alertas;
+  const clientRef = useRef<any>(null);
+  const clientIdRef = useRef('mobile_' + Math.random().toString(16).slice(2, 8));
 
   useEffect(() => {
     if (!settings) return;
@@ -23,11 +25,12 @@ export function useMqtt(settings: Settings | null, alertas: boolean) {
     const client = mqtt.connect(`ws://${settings.host}:${settings.porta}`, {
       username: settings.usuario,
       password: settings.senha,
-      clientId: 'mobile_' + Math.random().toString(16).slice(2, 8),
+      clientId: clientIdRef.current,
       reconnectPeriod: 3000,
       connectTimeout: 8000,
     });
 
+    clientRef.current = client;
     client.on('connect', () => {
       setStatus('online');
       setErro('');
@@ -62,9 +65,23 @@ export function useMqtt(settings: Settings | null, alertas: boolean) {
     });
 
     return () => {
+      clientRef.current = null;
       client.end(true);
     };
   }, [settings?.host, settings?.porta, settings?.usuario, settings?.senha]);
 
-  return { status, erro, ativos };
+  const publicar = useCallback((topico: string, dados: object) => {
+    const c = clientRef.current;
+    if (!c?.connected) return false;
+    c.publish(topico, JSON.stringify(dados), { qos: 1 });
+    return true;
+  }, []);
+
+  const comandarManutencao = useCallback(
+    (entityId: string, acao: AcaoManutencao) =>
+      publicar(topicoComando(entityId), { acao, origem: clientIdRef.current, timestamp: new Date().toISOString() }),
+    [publicar],
+  );
+
+  return { status, erro, ativos, publicar, comandarManutencao };
 }

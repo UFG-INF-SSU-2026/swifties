@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { DEFAULT_SETTINGS, Settings } from './config';
-import { Mode, Palette, radius, useTheme } from './theme';
+import { DECISAO_META, DEFAULT_SETTINGS, Settings } from './config';
+import { Palette, radius, useTheme } from './theme';
 
 type Props = {
   settings: Settings;
@@ -11,7 +11,7 @@ type Props = {
 };
 
 export function SettingsScreen({ settings, alertas, onSave, onAlertas }: Props) {
-  const { colors, mode, setMode } = useTheme();
+  const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [s, setS] = useState(settings);
   const campo = (k: keyof Settings, label: string, extra = {}) => (
@@ -44,23 +44,12 @@ export function SettingsScreen({ settings, alertas, onSave, onAlertas }: Props) 
         {campo('senha', 'Senha', { secureTextEntry: true })}
       </View>
 
-      <View style={styles.painel}>
-        <Text style={styles.label}>Aparência</Text>
-        <View style={styles.seg}>
-          {([['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']] as [Mode, string][]).map(([m, l]) => (
-            <Pressable key={m} style={[styles.segItem, mode === m && { backgroundColor: colors.primary }]} onPress={() => setMode(m)}>
-              <Text style={[styles.segTxt, mode === m && { color: '#fff' }]}>{l}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-
       <View style={[styles.painel, styles.linha]}>
         <View style={{ flex: 1 }}>
           <Text style={styles.label}>Vibrar em alerta crítico</Text>
           <Text style={styles.hint}>Feedback tátil quando um ativo entra em estado crítico.</Text>
         </View>
-        <Switch value={alertas} onValueChange={onAlertas} trackColor={{ true: colors.primary, false: colors.border }} />
+        <Switch value={alertas} onValueChange={onAlertas} trackColor={{ true: DECISAO_META.NORMAL.cor, false: colors.border }} />
       </View>
 
       <Pressable style={({ pressed }) => [styles.btn, pressed && { opacity: 0.85 }]} onPress={() => onSave(s)}>
@@ -74,12 +63,9 @@ export function SettingsScreen({ settings, alertas, onSave, onAlertas }: Props) 
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  seg: { flexDirection: 'row', backgroundColor: colors.surfaceAlt, borderRadius: radius.sm, padding: 3 },
-  segItem: { flex: 1, paddingVertical: 9, borderRadius: radius.sm - 3, alignItems: 'center' },
-  segTxt: { color: colors.textMuted, fontWeight: '600', fontSize: 13 },
-  titulo: { color: colors.text, fontSize: 24, fontWeight: '800' },
+  titulo: { color: colors.text, fontSize: 16, fontWeight: '600' },
   hint: { color: colors.textMuted, fontSize: 13, lineHeight: 19 },
-  painel: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: 16, gap: 14, borderWidth: 1, borderColor: colors.border },
+  painel: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: 16, gap: 12, borderWidth: 1, borderColor: colors.border },
   campo: { gap: 6 },
   label: { color: colors.text, fontWeight: '600', fontSize: 14 },
   input: {
@@ -94,7 +80,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   },
   linhaCampos: { flexDirection: 'row', gap: 12 },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  btn: { backgroundColor: colors.primary, paddingVertical: 15, borderRadius: radius.md, alignItems: 'center' },
-  btnTxt: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  btn: { backgroundColor: colors.primary, paddingVertical: 13, borderRadius: radius.md, alignItems: 'center' },
+  btnTxt: { color: colors.onPrimary, fontWeight: '600', fontSize: 15 },
   link: { color: colors.textMuted, textAlign: 'center', fontSize: 14 },
 });

@@ -5,12 +5,14 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AtivoCard } from './src/AtivoCard';
 import { DECISAO_META, DEFAULT_SETTINGS, Settings } from './src/config';
+import { SensorScreen } from './src/SensorScreen';
 import { SettingsScreen } from './src/Settings';
-import { Palette, radius, ThemeProvider, useTheme } from './src/theme';
+import { mono, Palette, radius, ThemeProvider, useTheme } from './src/theme';
 import { useMqtt } from './src/useMqtt';
+import { useSensorVibracao } from './src/useSensorVibracao';
 
 const KEY = 'swifties:settings';
-const COR_STATUS = { online: '#10b981', conectando: '#f59e0b', offline: '#ef4444', erro: '#ef4444' } as const;
+const COR_STATUS = { online: '#2f9e6b', conectando: '#d08a12', offline: '#8a8f98', erro: '#d64545' } as const;
 const TXT_STATUS = { online: 'Online', conectando: 'Conectando', offline: 'Offline', erro: 'Erro' } as const;
 
 export default function App() {
@@ -25,11 +27,11 @@ export default function App() {
 
 function Main() {
   const insets = useSafeAreaInsets();
-  const { colors, scheme } = useTheme();
+  const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [alertas, setAlertas] = useState(true);
-  const [aba, setAba] = useState<'ativos' | 'config'>('ativos');
+  const [aba, setAba] = useState<'ativos' | 'sensor' | 'config'>('ativos');
   const [agora, setAgora] = useState(Date.now());
 
   useEffect(() => {
@@ -42,7 +44,13 @@ function Main() {
     return () => clearInterval(t);
   }, []);
 
-  const { status, erro, ativos } = useMqtt(settings, alertas);
+  const { status, erro, ativos, publicar, comandarManutencao } = useMqtt(settings, alertas);
+  const maquina = useMemo(() => {
+    const ids = Object.keys(ativos).filter((id) => !id.startsWith('celular-')).sort();
+    return ids.find((id) => ativos[id].pontos.some((p) => p.temp !== null)) ?? ids[0] ?? null;
+  }, [ativos]);
+  const sensor = useSensorVibracao(publicar, maquina);
+  const idSensor = sensor.identidade?.entityId;
   const lista = useMemo(() => Object.values(ativos).sort((a, b) => a.entityId.localeCompare(b.entityId)), [ativos]);
   const cont = useMemo(() => {
     const c = { total: lista.length, ok: 0, atencao: 0, critico: 0 };
@@ -56,15 +64,12 @@ function Main() {
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      <StatusBar style="dark" />
       <View style={styles.header}>
-        <View>
-          <Text style={styles.eyebrow}>MANUTENÇÃO PREDITIVA</Text>
-          <Text style={styles.logo}>Swifties</Text>
-        </View>
-        <View style={[styles.pill, { borderColor: COR_STATUS[status] + '66', backgroundColor: COR_STATUS[status] + '1f' }]}>
+        <Text style={styles.logo}>Swifties</Text>
+        <View style={styles.conexao}>
           <View style={[styles.dot, { backgroundColor: COR_STATUS[status] }]} />
-          <Text style={[styles.pillTxt, { color: COR_STATUS[status] }]}>{TXT_STATUS[status]}</Text>
+          <Text style={styles.conexaoTxt}>{TXT_STATUS[status]}</Text>
         </View>
       </View>
 
@@ -78,10 +83,9 @@ function Main() {
               <Resumo styles={styles} n={cont.critico} label="Críticos" cor={DECISAO_META.CRITICO.cor} />
             </View>
             {lista.length ? (
-              lista.map((a) => <AtivoCard key={a.entityId} ativo={a} agora={agora} />)
+              lista.map((a) => <AtivoCard key={a.entityId} ativo={a} agora={agora} onManutencao={comandarManutencao} />)
             ) : (
               <View style={styles.vazio}>
-                <Text style={styles.vazioIcone}>{status === 'online' ? '📡' : '🔌'}</Text>
                 <Text style={styles.vazioTitulo}>{status === 'online' ? 'Aguardando decisões' : 'Sem conexão'}</Text>
                 <Text style={styles.vazioTxt}>
                   {status === 'online'
@@ -91,6 +95,14 @@ function Main() {
               </View>
             )}
           </>
+        ) : aba === 'sensor' ? (
+          <SensorScreen
+            sensor={sensor}
+            online={status === 'online'}
+            decisao={idSensor ? ativos[idSensor]?.atual.decisao : undefined}
+            deltaT={idSensor ? ativos[idSensor]?.atual.deltaT : undefined}
+            maquina={maquina}
+          />
         ) : (
           settings && (
             <SettingsScreen
@@ -110,13 +122,14 @@ function Main() {
       <View style={[styles.tabbar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         {(
           [
-            ['ativos', '◉', 'Ativos'],
-            ['config', '⚙', 'Ajustes'],
+            ['ativos', 'Ativos'],
+            ['sensor', 'Sensor'],
+            ['config', 'Ajustes'],
           ] as const
-        ).map(([k, ic, label]) => (
-          <Pressable key={k} style={styles.tab} onPress={() => setAba(k)}>
-            <Text style={[styles.tabIc, aba === k && { color: colors.primary }]}>{ic}</Text>
-            <Text style={[styles.tabTxt, aba === k && { color: colors.text }]}>{label}</Text>
+        ).map(([k, label]) => (
+          <Pressable key={k} style={styles.tab} onPress={() => setAba(k)} accessibilityRole="tab" accessibilityState={{ selected: aba === k }}>
+            <View style={[styles.tabMarca, aba === k && { backgroundColor: colors.text }]} />
+            <Text style={[styles.tabTxt, aba === k && { color: colors.text, fontWeight: '600' }]}>{label}</Text>
           </Pressable>
         ))}
       </View>
@@ -127,7 +140,7 @@ function Main() {
 function Resumo({ n, label, cor, styles }: { n: number; label: string; cor: string; styles: ReturnType<typeof makeStyles> }) {
   return (
     <View style={styles.resumoItem}>
-      <Text style={[styles.resumoN, { color: cor }]}>{n}</Text>
+      <Text style={[styles.resumoN, { color: n ? cor : styles.resumoL.color }]}>{n}</Text>
       <Text style={styles.resumoL}>{label}</Text>
     </View>
   );
@@ -135,23 +148,37 @@ function Resumo({ n, label, cor, styles }: { n: number; label: string; cor: stri
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 14 },
-  eyebrow: { color: colors.textFaint, fontSize: 10, fontWeight: '700', letterSpacing: 1.8 },
-  logo: { color: colors.text, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.pill, borderWidth: 1 },
-  pillTxt: { fontSize: 12, fontWeight: '700' },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  logo: { color: colors.text, fontSize: 18, fontWeight: '700' },
+  conexao: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  conexaoTxt: { color: colors.textMuted, fontSize: 13 },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  scroll: { padding: 20, paddingTop: 8, paddingBottom: 32 },
-  resumo: { flexDirection: 'row', backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, paddingVertical: 14, marginBottom: 18 },
-  resumoItem: { flex: 1, alignItems: 'center' },
-  resumoN: { fontSize: 26, fontWeight: '800' },
-  resumoL: { color: colors.textMuted, fontSize: 11, fontWeight: '600', marginTop: 2 },
-  vazio: { alignItems: 'center', paddingVertical: 60, paddingHorizontal: 24, gap: 8 },
-  vazioIcone: { fontSize: 44 },
-  vazioTitulo: { color: colors.text, fontSize: 18, fontWeight: '700' },
-  vazioTxt: { color: colors.textMuted, textAlign: 'center', lineHeight: 20, fontSize: 13 },
-  tabbar: { flexDirection: 'row', backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10 },
-  tab: { flex: 1, alignItems: 'center', gap: 2 },
-  tabIc: { fontSize: 20, color: colors.textFaint },
-  tabTxt: { fontSize: 11, fontWeight: '600', color: colors.textFaint },
+  scroll: { padding: 16, paddingBottom: 32 },
+  resumo: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  resumoItem: { flex: 1, paddingHorizontal: 12 },
+  resumoN: { fontSize: 20, fontWeight: '600', fontFamily: mono },
+  resumoL: { color: colors.textMuted, fontSize: 11, marginTop: 1 },
+  vazio: { paddingVertical: 48, paddingHorizontal: 8, gap: 6 },
+  vazioTitulo: { color: colors.text, fontSize: 16, fontWeight: '600' },
+  vazioTxt: { color: colors.textMuted, lineHeight: 20, fontSize: 13 },
+  tabbar: { flexDirection: 'row', backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
+  tab: { flex: 1, alignItems: 'center', paddingTop: 0, gap: 10 },
+  tabMarca: { alignSelf: 'stretch', height: 2, backgroundColor: 'transparent' },
+  tabTxt: { fontSize: 13, color: colors.textMuted },
 });

@@ -92,3 +92,39 @@ test('desligar alertas nos ajustes impede a vibração', async () => {
   await publica(dec({ decisao: 'CRITICO' }));
   expect(Vibration.vibrate).not.toHaveBeenCalled();
 });
+
+test('botão do card envia o comando de manutenção ao hub', async () => {
+  await abrir();
+  await act(async () => ultimo().emit('connect'));
+  await publica(dec());
+  await fireEvent.press(screen.getByText('Iniciar manutenção'));
+  expect(ultimo().publish.mock.calls[0][0]).toBe('app/motor-1/comando');
+  await publica(dec({ decisao: 'MANUTENCAO' }));
+  expect(screen.getByText('Encerrar manutenção')).toBeTruthy();
+});
+
+test('aba Sensor mostra o celular como ativo e a decisão do hub para ele', async () => {
+  await AsyncStorage.setItem('swifties:sensorId', 'abc123');
+  await abrir();
+  await act(async () => ultimo().emit('connect'));
+  await fireEvent.press(screen.getByText('Sensor'));
+  await waitFor(() => expect(screen.getByText('celular-abc123')).toBeTruthy());
+  expect(screen.getByText('Iniciar transmissão')).toBeTruthy();
+  await publica(dec({ entityId: 'celular-abc123', decisao: 'ATENCAO' }));
+  expect(screen.getByText('Atenção')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Iniciar transmissão'));
+  expect(screen.getByText('Parar transmissão')).toBeTruthy();
+});
+
+test('Sensor usa o termômetro do ESP32 e mostra o ΔT do hub', async () => {
+  await AsyncStorage.setItem('swifties:sensorId', 'abc123');
+  await abrir();
+  await act(async () => ultimo().emit('connect'));
+  await publica(dec({ entityId: 'motor-linha3-02', deltaT: 17 }));
+  await publica(dec({ entityId: 'celular-abc123', deltaT: 17.5 }));
+  await fireEvent.press(screen.getByText('Sensor'));
+  await waitFor(() => expect(screen.getByText('17.5 °C')).toBeTruthy());
+  expect(screen.getByText(/DS18B20 do ESP32 \(motor-linha3-02\)/)).toBeTruthy();
+  expect(screen.queryByText('Apoiado em')).toBeNull();
+  expect(screen.queryByText('Roteiro da demonstração')).toBeNull();
+});

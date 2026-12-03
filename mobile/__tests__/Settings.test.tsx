@@ -42,9 +42,8 @@ test('alternar vibração chama onAlertas', async () => {
   expect(onAlertas).toHaveBeenCalledWith(false);
 });
 
-test('seletor de aparência troca o modo e persiste', async () => {
-  const AsyncStorage = require('@react-native-async-storage/async-storage');
+test('não oferece troca de tema (só tema claro)', async () => {
   await montar();
-  await fireEvent.press(screen.getByText('Escuro'));
-  expect(AsyncStorage.setItem).toHaveBeenCalledWith('swifties:theme', 'dark');
+  expect(screen.queryByText('Aparência')).toBeNull();
+  expect(screen.queryByText('Escuro')).toBeNull();
 });

@@ -129,3 +129,21 @@ test('encerra o cliente ao desmontar e reconecta se as configurações mudam', a
   await unmount();
   expect(ultimo().end).toHaveBeenCalled();
 });
+
+test('publicar só funciona conectado e usa QoS 1', async () => {
+  const { result } = await renderHook(() => useMqtt(settings, true));
+  expect(result.current.publicar('a/b', { x: 1 })).toBe(false);
+  expect(ultimo().publish).not.toHaveBeenCalled();
+  await act(async () => ultimo().emit('connect'));
+  expect(result.current.publicar('a/b', { x: 1 })).toBe(true);
+  expect(ultimo().publish).toHaveBeenCalledWith('a/b', '{"x":1}', { qos: 1 });
+});
+
+test('comando de manutenção vai para app/<ativo>/comando com a origem do app', async () => {
+  const { result } = await renderHook(() => useMqtt(settings, true));
+  await act(async () => ultimo().emit('connect'));
+  expect(result.current.comandarManutencao('motor-1', 'INICIAR_MANUTENCAO')).toBe(true);
+  const [topico, payload] = ultimo().publish.mock.calls[0];
+  expect(topico).toBe('app/motor-1/comando');
+  expect(JSON.parse(payload)).toMatchObject({ acao: 'INICIAR_MANUTENCAO', origem: connect.mock.calls[0][1].clientId });
+});
