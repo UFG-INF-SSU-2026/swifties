@@ -6,7 +6,7 @@
 
 | ID | Requisito | Componente |
 |---|---|---|
-| RF-01 | Medir vibração triaxial a cada 5 s e calcular RMS, pico, curtose e frequência dominante. | Nó |
+| RF-01 | Medir vibração triaxial a cada 2 s e calcular RMS, pico, curtose e frequência dominante. | Nó |
 | RF-02 | Medir temperatura da carcaça e ambiente a cada 2 s e calcular ΔT. | Nó |
 | RF-03 | Validar as leituras por faixa física e marcar as inválidas (`quality: INVALIDO`). | Nó |
 | RF-04 | Detectar se a máquina está ligada ou desligada pelo nível de vibração. | Nó |
@@ -20,6 +20,8 @@
 | RF-12 | Vibrar o celular quando um ativo entrar em `CRITICO`, com opção de desativar. | App |
 | RF-13 | Permitir configurar o endereço e as credenciais do broker no app, salvos no aparelho. | App |
 | RF-14 | Gravar no TimescaleDB as medições válidas e cada mudança de decisão, sem duplicar registros. | Consumidor |
+| RF-15 | Pelo app, colocar e tirar um ativo de manutenção: o hub suspende o diagnóstico, sinaliza no LED do nó e, ao encerrar, reaprende a linha de base. | App, consumidor, nó |
+| RF-16 | Usar o acelerômetro do celular como nó de vibração, com os mesmos indicadores e contrato de evento do ESP32; apoiado numa máquina, o celular usa o termômetro do nó dessa máquina para o ΔT. | App, consumidor |
 
 ## Requisitos não funcionais
 

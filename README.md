@@ -60,7 +60,7 @@ Pré-requisitos: **Docker** com Compose, **Python 3.12**, **Node 22**, Expo (app
 | 2 | TimescaleDB (PostgreSQL 16) | VPS do grupo ou local: `docker run -d -p 5432:5432 -e POSTGRES_USER=swifties -e POSTGRES_PASSWORD=<senha> -e POSTGRES_DB=swifties timescale/timescaledb:latest-pg16` | O esquema é aplicado sozinho pelo consumidor |
 | 3 | Consumidor (hub) | `cd consumidor && cp .env.example .env` (preencher `POSTGRES_*`) `&& docker compose up --build` | [`consumidor/README.md`](consumidor/README.md) |
 | 4 | Dashboard web (Nginx, porta 8080) | `cd dashboard && docker compose up -d` → http://localhost:8080 | [`dashboard/README.md`](dashboard/README.md) |
-| 5 | App móvel | `cd mobile && npm install && npx expo start` (ou instalar o APK) e, em **Configurações**, informar o IP do broker e a porta 9001 | [`mobile/README.md`](mobile/README.md) |
+| 5 | App móvel | `cd mobile && npm install && npx expo start` (ou instalar o APK) e, em **Ajustes**, informar o IP do broker, a porta 9001 e o usuário `mobile` | [`mobile/README.md`](mobile/README.md): modo manutenção (LED do nó) e celular como sensor de vibração |
 | 6 | Produtor | Nó no Wokwi ([`publisher/README.md`](publisher/README.md)) **ou**, sem Wokwi: `python consumidor/ferramentas/mock_publisher.py --cenario critico` | Roteiro de demonstração em [`publisher/README.md`](publisher/README.md#roteiro-de-demonstração) |
 
 **Credenciais de teste** (fictícias, apenas acadêmicas; ver [`broker/README.md`](broker/README.md#autenticação-e-autorização)):
@@ -68,8 +68,9 @@ Pré-requisitos: **Docker** com Compose, **Python 3.12**, **Node 22**, Expo (app
 | Usuário | Senha | Papel |
 |---|---|---|
 | `esp32-07` | `esp32123` | nó sensor: só publica em `swifties/esp32-07/#` |
-| `consumidor` | `consumidor123` | hub: lê `swifties/#` e escreve `consumidor/#` |
-| `admin` | `admin123` | leitura e escrita totais (usado hoje pelo app e pelo dashboard, ver limitações) |
+| `consumidor` | `consumidor123` | hub: lê `swifties/#` e `app/#`, escreve `consumidor/#` |
+| `mobile` | `mobile123` | app: lê `consumidor/#`, envia comandos em `app/#` e publica como sensor em `swifties/mobile/#` |
+| `admin` | `admin123` | leitura e escrita totais (usado hoje pelo dashboard, ver limitações) |
 
 ### Testes
 
