@@ -8,6 +8,10 @@ class "Nó sensor" as No {
   deviceId
   buffer de eventos
 }
+class "Celular\n(sensor de vibração)" as Cel {
+  deviceId = celular-<id>
+  {field} temperaturaDe (opcional)
+}
 abstract class Evento {
   eventId
   entityId
@@ -26,6 +30,11 @@ class "Mudança de operação" as Op {
 class Ativo {
   entityId
   estado operacional
+  {field} manutenção (sim/não)
+}
+class "Comando de manutenção" as Cmd {
+  INICIAR / ENCERRAR
+  origem
 }
 class "Linha de base" as Base {
   rms, ΔT
@@ -36,10 +45,13 @@ class "Decisão" as Decisao {
   {field} métricas (rmsNorm, curtose, ΔT)
 }
 enum "Estado de saúde" as Estado {
+  MANUTENCAO
+  SEM_COMUNICACAO
+  DADOS_INSUFICIENTES
+  NAO_AVALIAVEL
   NORMAL
   ATENCAO
   CRITICO
-  SEM_COMUNICACAO
 }
 
 class "Histórico\n(TimescaleDB)" as Hist <<persistente>> {
@@ -48,12 +60,14 @@ class "Histórico\n(TimescaleDB)" as Hist <<persistente>> {
 }
 
 No "1" --> "*" Evento : gera
+Cel "1" --> "*" Vib : gera
 Evento <|-- Vib
 Evento <|-- Temp
 Evento <|-- Op
 Ativo "1" *-- "1" Janela
-Ativo "1" *-- "1" Base
+Ativo "1" *-- "0..1" Base
 Janela o-- "*" Evento
+Cmd --> Ativo : altera
 Ativo --> Decisao : avalia a cada 2 s
 Decisao --> Estado
 Ativo ..> Hist : grava

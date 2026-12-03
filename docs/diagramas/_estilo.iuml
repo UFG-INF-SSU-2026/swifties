@@ -6,6 +6,17 @@ skinparam defaultFontSize 13
 skinparam roundCorner 8
 skinparam ArrowColor #475569
 skinparam BorderColor #475569
+skinparam ClassBorderColor #475569
+skinparam ComponentBorderColor #475569
+skinparam NodeBorderColor #475569
+skinparam PackageBorderColor #475569
+skinparam ParticipantBorderColor #475569
+skinparam ActorBorderColor #475569
+skinparam UsecaseBorderColor #475569
+skinparam DatabaseBorderColor #475569
+skinparam RectangleBorderColor #475569
+skinparam CloudBorderColor #475569
+skinparam SequenceLifeLineBorderColor #94A3B8
 skinparam TitleFontSize 16
 skinparam NoteBackgroundColor #FEF9C3
 skinparam NoteBorderColor #CA8A04
@@ -18,3 +29,4 @@ skinparam ParticipantBackgroundColor #E0F2FE
 skinparam ActorBackgroundColor #E0F2FE
 skinparam UsecaseBackgroundColor #F8FAFC
 skinparam SequenceGroupBackgroundColor #F1F5F9
+skinparam backgroundColor #FFFFFF

@@ -3,32 +3,36 @@
 title Visão de desenvolvimento — Componentes do repositório
 
 package "publisher/  (MicroPython)" {
-  component "main.py\nlaço principal" as PMain
+  component "main.py\nlaço principal, LED" as PMain
   component "sensores.py\nleitura e indicadores" as PSens
   component "evento.py\ncontrato, buffer, MQTT" as PEv
   PMain --> PSens
   PMain --> PEv
 }
 
-package "broker/  (Mosquitto + ngrok)" {
+package "broker/  (Mosquitto, auth + ACL)" {
   rectangle "swifties/<deviceId>/...\neventos" as T1 #FEF3C7
   rectangle "consumidor/<entityId>/decisao\ndecisões" as T2 #FEF3C7
+  rectangle "app/<entityId>/comando\ncomandos" as T3 #FEF3C7
+  rectangle "consumidor/<entityId>/manutencao\nestado retido" as T4 #FEF3C7
 }
 
 package "consumidor/  (Python)" {
-  component "main.py\njanela e regra de decisão" as CMain
+  component "main.py\njanela, regra e manutenção" as CMain
   component "db.py + db/schema.sql\npersistência" as CDb
   CMain --> CDb
 }
 
 package "dashboard/  (HTML/JS)" {
-  component "app.js\nvisualização" as DApp
+  component "app.js\nvisualização e comando" as DApp
 }
 
 package "mobile/  (React Native / Expo)" {
-  component "useMqtt.ts\nconexão e alertas" as MApp
-  component "App.tsx\ntelas de ativos e ajustes" as MUi
+  component "useMqtt.ts\nconexão, alertas, comando" as MApp
+  component "App.tsx, AtivoCard.tsx\nativos e ajustes" as MUi
+  component "useSensorVibracao.ts\nsensor.ts" as MSens
   MUi --> MApp
+  MUi --> MSens
 }
 
 cloud "Nuvem" {
@@ -37,8 +41,14 @@ cloud "Nuvem" {
 CDb --> TSDB : grava
 
 PEv --> T1 : publica
+MSens --> T1 : publica (swifties/mobile/...)
 CMain --> T1 : assina
 CMain --> T2 : publica
+CMain --> T3 : assina
+CMain --> T4 : publica
+PEv --> T4 : assina
 DApp --> T2 : assina
+DApp --> T3 : publica
 MApp --> T2 : assina
+MApp --> T3 : publica
 @enduml
