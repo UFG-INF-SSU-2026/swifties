@@ -39,8 +39,25 @@ class FakeMQTTClient:
         self.publicados = []
         self.falha_connect = None
         self.falha_publish = None
+        self.falha_check = None
+        self.cb = None
+        self.assinados = []
+        self.pendentes = []
         self.sock = types.SimpleNamespace(settimeout=lambda t: None, close=lambda: None)
         FakeMQTTClient.instancias.append(self)
+
+    def set_callback(self, cb):
+        self.cb = cb
+
+    def subscribe(self, topico, qos=0):
+        assert self.cb is not None, "Subscribe callback is not set"
+        self.assinados.append((topico, qos))
+
+    def check_msg(self):
+        if self.falha_check:
+            raise self.falha_check
+        if self.pendentes:
+            self.cb(*self.pendentes.pop(0))
 
     def set_last_will(self, topico, msg, retain=False, qos=0):
         self.will = (topico, msg, retain, qos)

@@ -12,13 +12,16 @@ def agora_iso():
 class ConexaoMQTT:
     def __init__(self, client_id, host, porta, prefixo,
                  keepalive_s=60, reconexao_ms=5000, timeout_s=5,
-                 usuario=None, senha=None):
+                 usuario=None, senha=None, topico_comando=None, ao_comando=None):
         self.host, self.porta, self.prefixo = host, porta, prefixo
+        self.topico_comando, self.ao_comando = topico_comando, ao_comando
         self.reconexao_ms, self.timeout_s = reconexao_ms, timeout_s
         self.topico_status = prefixo + "/status"
         self.cliente = MQTTClient(client_id, host, porta, user=usuario, password=senha,
                                 keepalive=keepalive_s)
         self.cliente.set_last_will(self.topico_status, "OFFLINE", retain=True, qos=1)
+        if topico_comando:
+            self.cliente.set_callback(self._ao_mensagem)
         self.conectado = False
         self.ultima_tentativa = None
 
@@ -38,9 +41,29 @@ class ConexaoMQTT:
             self.conectado = True
             self._publicar(self.topico_status, "ONLINE", retain=True)
             print("[MQTT] conectado a %s:%d" % (self.host, self.porta))
+            if self.topico_comando:
+                self.cliente.sock.settimeout(self.timeout_s)
+                self.cliente.subscribe(self.topico_comando, 1)
+                print("[MQTT] assinado em", self.topico_comando)
         except Exception as e:
             self._fechar()
             print("[MQTT] falha ao conectar (%r); nova tentativa em %d s" % (e, self.reconexao_ms // 1000))
+
+    def verificar(self):
+        if not self.conectado or not self.topico_comando:
+            return
+        try:
+            self.cliente.check_msg()
+        except Exception as e:
+            print("[MQTT] leitura falhou (%r)" % e)
+            self._fechar()
+
+    def _ao_mensagem(self, topico, mensagem):
+        if self.ao_comando:
+            try:
+                self.ao_comando(topico.decode(), json.loads(mensagem))
+            except ValueError:
+                print("[MQTT] comando ignorado: payload nao e JSON")
 
     def derrubar(self):
         if self.conectado:

@@ -142,3 +142,61 @@ class TestConexaoMQTT:
         c.manter()
         c.derrubar()
         assert not c.conectado
+
+
+class TestCanalDeComando:
+    TOPICO = "consumidor/motor-linha3-02/manutencao"
+
+    @pytest.fixture
+    def conexao(self):
+        recebidos = []
+        c = ev.ConexaoMQTT("esp32-07", "h", 1883, "swifties/esp32-07", topico_comando=self.TOPICO,
+                           ao_comando=lambda t, d: recebidos.append((t, d)))
+        return c, c.cliente, recebidos
+
+    def test_assina_ao_conectar(self, conexao):
+        c, cli, _ = conexao
+        assert cli.assinados == []
+        c.manter()
+        assert cli.assinados == [(self.TOPICO, 1)]
+
+    def test_reassina_apos_reconectar(self, conexao):
+        c, cli, _ = conexao
+        c.manter()
+        c.derrubar()
+        c.ultima_tentativa -= c.reconexao_ms + 1
+        c.manter()
+        assert cli.assinados == [(self.TOPICO, 1)] * 2
+
+    def test_entrega_comando_decodificado(self, conexao):
+        c, cli, recebidos = conexao
+        c.manter()
+        cli.pendentes.append((self.TOPICO.encode(), b'{"emManutencao": true, "origem": "mobile_1"}'))
+        c.verificar()
+        assert recebidos == [(self.TOPICO, {"emManutencao": True, "origem": "mobile_1"})]
+
+    def test_payload_invalido_ignorado(self, conexao):
+        c, cli, recebidos = conexao
+        c.manter()
+        cli.pendentes.append((self.TOPICO.encode(), b"{quebrado"))
+        c.verificar()
+        assert recebidos == [] and c.conectado
+
+    def test_nao_le_desconectado(self, conexao):
+        c, cli, recebidos = conexao
+        cli.pendentes.append((self.TOPICO.encode(), b"{}"))
+        c.verificar()
+        assert recebidos == [] and cli.pendentes
+
+    def test_falha_na_leitura_derruba_conexao(self, conexao):
+        c, cli, _ = conexao
+        c.manter()
+        cli.falha_check = OSError("socket fechado")
+        c.verificar()
+        assert not c.conectado
+
+    def test_sem_topico_nao_assina(self):
+        c = ev.ConexaoMQTT("esp32-07", "h", 1883, "swifties/esp32-07")
+        c.manter()
+        c.verificar()
+        assert c.cliente.assinados == [] and c.cliente.cb is None

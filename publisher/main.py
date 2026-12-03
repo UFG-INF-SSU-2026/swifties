@@ -5,7 +5,7 @@ import sensores, evento
 DEVICE_ID = "esp32-07"
 ENTITY_ID = "motor-linha3-02"
 
-CADENCIA_VIB_MS = 5000
+CADENCIA_VIB_MS = 2000
 CADENCIA_TEMP_MS = 2000
 LOOP_MS = 50
 
@@ -17,12 +17,18 @@ LIGA_RMS_G = 0.20
 DESLIGA_RMS_G = 0.10
 PERSISTENCIA = 2
 
-# o endereco do ngrok muda toda vez que o tunel reinicia
-MQTT_HOST = "0.tcp.sa.ngrok.io"
-MQTT_PORTA = 15933
+USAR_GATEWAY_LOCAL = True
+if USAR_GATEWAY_LOCAL:
+    MQTT_HOST, MQTT_PORTA = "host.wokwi.internal", 1883
+else:
+    MQTT_HOST, MQTT_PORTA = "0.tcp.sa.ngrok.io", 15710
 MQTT_USUARIO = "esp32-07"
 MQTT_SENHA = "esp32123"
 MQTT_PREFIXO = "swifties/" + DEVICE_ID
+TOPICO_MANUTENCAO = "consumidor/" + ENTITY_ID + "/manutencao"
+PISCA_MS = 500
+CADENCIA_CMD_MS = 1000
+ORCAMENTO_ENVIO_MS = 300
 
 BUFFER_MAX = 100
 DEBOUNCE_MS = 300
@@ -31,6 +37,7 @@ led_r, led_g, led_b = Pin(25, Pin.OUT), Pin(26, Pin.OUT), Pin(27, Pin.OUT)
 btn = Pin(4, Pin.IN, Pin.PULL_UP)
 
 AZUL, VERDE, AMARELO, VERMELHO, MAGENTA = (0, 0, 1), (0, 1, 0), (1, 1, 0), (1, 0, 0), (1, 0, 1)
+BRANCO, APAGADO = (1, 1, 1), (0, 0, 0)
 
 
 def cor(rgb):
@@ -41,6 +48,15 @@ def cor(rgb):
 
 falha_simulada = False
 _t_botao = 0
+em_manutencao = False
+
+
+def _ao_comando(topico, dados):
+    global em_manutencao
+    novo = bool(dados.get("emManutencao"))
+    if novo != em_manutencao:
+        em_manutencao = novo
+        print("[MANUTENCAO] %s (origem=%s)" % ("iniciada" if novo else "encerrada", dados.get("origem")))
 
 
 def _ao_botao(pin):
@@ -117,7 +133,8 @@ if conectar_wifi():
     sincronizar_relogio()
 
 mqtt = evento.ConexaoMQTT(DEVICE_ID, MQTT_HOST, MQTT_PORTA, MQTT_PREFIXO,
-                        usuario=MQTT_USUARIO, senha=MQTT_SENHA)
+                        usuario=MQTT_USUARIO, senha=MQTT_SENHA,
+                        topico_comando=TOPICO_MANUTENCAO, ao_comando=_ao_comando)
 emissor = evento.Emissor(DEVICE_ID, ENTITY_ID, boot_id=time.time(),
                          transporte=mqtt.enviar, max_buffer=BUFFER_MAX)
 mpu = sensores.MPU6050(I2C(0, scl=Pin(22), sda=Pin(21), freq=400000))
@@ -135,7 +152,7 @@ falha_anterior = False
 link_anterior = None
 drenando = False
 
-t_vib = t_temp = time.ticks_ms()
+t_vib = t_temp = t_cmd = time.ticks_ms()
 print("[BOOT] %s / %s  boot_id=%d" % (DEVICE_ID, ENTITY_ID, emissor.boot_id))
 
 
@@ -179,6 +196,8 @@ def tratar_vibracao():
 def atualizar_led(link):
     if link in ("OFFLINE", "BUFFER_CHEIO"):
         cor(VERMELHO)
+    elif em_manutencao:
+        cor(BRANCO if (time.ticks_ms() // PISCA_MS) % 2 == 0 else APAGADO)
     elif invalido_vib or invalido_temp:
         cor(MAGENTA)
     elif link == "PENDENTE":
@@ -212,7 +231,14 @@ while True:
         mqtt.derrubar()
     else:
         mqtt.manter()
-    emissor.enviar_um(online=mqtt.conectado)
+        if time.ticks_diff(agora, t_cmd) >= CADENCIA_CMD_MS:
+            t_cmd = agora
+            mqtt.verificar()
+
+    inicio_envio = time.ticks_ms()
+    while emissor.enviar_um(online=mqtt.conectado):
+        if time.ticks_diff(time.ticks_ms(), inicio_envio) >= ORCAMENTO_ENVIO_MS:
+            break
 
     link = emissor.estado_link()
     # em operacao normal EM_DIA <-> PENDENTE dura um ciclo so, nao vale log
