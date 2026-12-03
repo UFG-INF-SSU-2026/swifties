@@ -37,6 +37,7 @@ CRED = {
     "admin": "admin123",
     "esp32-07": "esp32123",
     "consumidor": "consumidor123",
+    "mobile": "mobile123",
 }
 TOPICO_DECISOES = "consumidor/+/decisao"
 

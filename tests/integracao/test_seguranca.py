@@ -83,7 +83,6 @@ def test_consumidor_nao_publica_eventos_de_campo(ambiente, espiao, entidade):
 
 
 def test_no_nao_le_decisoes(consumidor, produtor, entidade):
-    """esp32-07 só tem permissão de escrita: assinar consumidor/# não entrega nada."""
     o = Observador(usuario="esp32-07", topico="consumidor/#")
     controle = Observador(usuario="admin", topico="consumidor/#")
     try:
@@ -91,7 +90,8 @@ def test_no_nao_le_decisoes(consumidor, produtor, entidade):
         produtor.rajada(entidade, n=3)
         controle.esperar_decisao(entidade, "NORMAL", timeout=15)   # houve decisões publicadas
         time.sleep(1)
-        assert o.recebidas() == []
+        permitido = "consumidor/motor-linha3-02/manutencao"
+        assert [t for t, _ in o.recebidas() if t != permitido] == []
     finally:
         o.fechar()
         controle.fechar()

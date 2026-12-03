@@ -3,7 +3,14 @@ topic readwrite #
 
 user esp32-07
 topic write swifties/esp32-07/#
+topic read consumidor/motor-linha3-02/manutencao
 
 user consumidor
 topic read swifties/#
-topic write consumidor/#
+topic read app/#
+topic readwrite consumidor/#
+
+user mobile
+topic read consumidor/#
+topic write app/#
+topic write swifties/mobile/#

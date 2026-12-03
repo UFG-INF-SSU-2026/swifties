@@ -21,9 +21,12 @@ docker compose up -d
 
 | Usuário | Senha | Lê | Escreve |
 |---|---|---|---|
-| `esp32-07` | `esp32123` | — | `swifties/esp32-07/#` |
-| `consumidor` | `consumidor123` | `swifties/#` | `consumidor/#` |
+| `esp32-07` | `esp32123` | `consumidor/motor-linha3-02/manutencao` (estado de manutenção do próprio ativo) | `swifties/esp32-07/#` |
+| `consumidor` | `consumidor123` | `swifties/#`, `app/#`, `consumidor/#` | `consumidor/#` |
+| `mobile` | `mobile123` | `consumidor/#` | `app/#` (comandos), `swifties/mobile/#` (celular como sensor) |
 | `admin` | `admin123` | `#` | `#` |
+
+O app não fala direto com o nó: o comando vai para o hub (`app/<ativo>/comando`), que o valida e publica o estado retido em `consumidor/<ativo>/manutencao`, assinado pelo nó. Para criar um usuário novo: `docker run --rm -v "$PWD:/w" eclipse-mosquitto:2 mosquitto_passwd -b /w/passwd <usuario> <senha>`.
 
 Limitação: sem TLS, a senha cruza o túnel ngrok em texto claro (aceitável no protótipo; produção exigiria listener TLS na 8883).
 

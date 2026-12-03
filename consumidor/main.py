@@ -18,12 +18,14 @@ MQTT_USUARIO = os.getenv("MQTT_USUARIO", "consumidor")
 MQTT_SENHA = os.getenv("MQTT_SENHA", "consumidor123")
 PREFIXO_ENTRADA = "swifties"
 PREFIXO_SAIDA = "consumidor"
+PREFIXO_COMANDO = "app"
 
 JANELA_S = 30
 PASSO_S = 2
 MIN_VIB, MIN_TEMP = 3, 3
 AMOSTRAS_DELTA_T = 3
 SILENCIO_S = 15   # sem nenhum evento por esse tempo -> SEM_COMUNICACAO
+RMS_BASE_MIN = 0.02
 
 # regra de decisão (atv02.md, questão 9)
 RMS_NORM_CRITICO, CURTOSE_CRITICO, DELTA_T_CRITICO = 2.0, 6.0, 20.0
@@ -39,8 +41,16 @@ class Ativo:
         self.baseline = None            # {"rms": .., "delta_t": ..}, aprendida na 1a janela
         self.vib, self.temp = [], []    # listas de (ts, data)
         self.ultimo_evento = None
+        self.relogio = None
         self.ultima_decisao = None
         self.vistos = set()             # eventId já processados (dedup por idempotência)
+        self.tem_temperatura = False
+        self.temperatura_de = None
+        self.manutencao = None
+
+
+def topico_manutencao(entity_id):
+    return f"{PREFIXO_SAIDA}/{entity_id}/manutencao"
 
 
 def ao_conectar(cliente, userdata, flags, rc, properties=None):
@@ -48,6 +58,8 @@ def ao_conectar(cliente, userdata, flags, rc, properties=None):
         log.error("conexão recusada pelo broker: %s", rc)
         return
     cliente.subscribe(f"{PREFIXO_ENTRADA}/#", qos=1)
+    cliente.subscribe(f"{PREFIXO_COMANDO}/+/comando", qos=1)
+    cliente.subscribe(f"{PREFIXO_SAIDA}/+/manutencao", qos=1)
     log.info("conectado ao broker; assinado em %s/#", PREFIXO_ENTRADA)
 
 
@@ -62,6 +74,13 @@ def ao_receber(cliente, userdata, msg):
         log.warning("payload não é JSON válido em %s", msg.topic)
         return
 
+    if msg.topic.startswith(PREFIXO_COMANDO + "/"):
+        tratar_comando(cliente, msg.topic, ev)
+        return
+    if msg.topic.startswith(PREFIXO_SAIDA + "/"):
+        restaurar_manutencao(msg.topic, ev)
+        return
+
     ativo = ativos.setdefault(ev["entityId"], Ativo(ev["entityId"]))
 
     if ev["eventId"] in ativo.vistos:
@@ -70,6 +89,10 @@ def ao_receber(cliente, userdata, msg):
     ativo.ultimo_evento = datetime.now(timezone.utc)
 
     tipo = ev["eventType"]
+    if tipo == "medicao.vibracao":
+        fonte = ev.get("temperaturaDe")
+        ativo.temperatura_de = fonte if isinstance(fonte, str) and fonte != ativo.entity_id else None
+
     if tipo == "maquina.mudanca_operacao":
         ativo.estado_operacional = ev["data"]["estado"]
         log.info("[OPERACAO] %s -> %s", ativo.entity_id, ativo.estado_operacional)
@@ -80,24 +103,94 @@ def ao_receber(cliente, userdata, msg):
         return
 
     ts = datetime.strptime(ev["eventTime"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    ativo.relogio = ts if ativo.relogio is None else max(ativo.relogio, ts)
     if tipo == "medicao.vibracao":
         ativo.vib.append((ts, ev["data"]))
         db.gravar_medicao(ev, ts)
     elif tipo == "medicao.temperatura":
         ativo.temp.append((ts, ev["data"]))
+        ativo.tem_temperatura = True
         db.gravar_medicao(ev, ts)
+
+
+def _entidade_do_topico(topico):
+    partes = topico.split("/")
+    return partes[1] if len(partes) == 3 else None
+
+
+def tratar_comando(cliente, topico, cmd):
+    entity_id = _entidade_do_topico(topico)
+    acao = cmd.get("acao") if isinstance(cmd, dict) else None
+    if entity_id not in ativos:
+        log.warning("[COMANDO] ativo desconhecido %r: ignorado", entity_id)
+        return
+    if acao not in ("INICIAR_MANUTENCAO", "ENCERRAR_MANUTENCAO"):
+        log.warning("[COMANDO] ação inválida %r para %s: ignorada", acao, entity_id)
+        return
+
+    ativo = ativos[entity_id]
+    origem = str(cmd.get("origem", "desconhecida"))
+    if acao == "INICIAR_MANUTENCAO":
+        if ativo.manutencao is None:
+            ativo.manutencao = {"desde": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                "origem": origem}
+    elif ativo.manutencao is not None:
+        ativo.manutencao = None
+        ativo.baseline = None
+        ativo.vib, ativo.temp = [], []
+    log.info("[COMANDO] %s %s (origem=%s)", acao, entity_id, origem)
+    publicar_manutencao(cliente, ativo)
+    ciclo(cliente)
+
+
+def publicar_manutencao(cliente, ativo):
+    payload = {"entityId": ativo.entity_id, "emManutencao": ativo.manutencao is not None,
+               **(ativo.manutencao or {})}
+    cliente.publish(topico_manutencao(ativo.entity_id), json.dumps(payload), qos=1, retain=True)
+
+
+def restaurar_manutencao(topico, payload):
+    entity_id = _entidade_do_topico(topico)
+    if not entity_id or not topico.endswith("/manutencao") or not isinstance(payload, dict):
+        return
+    ativo = ativos.setdefault(entity_id, Ativo(entity_id))
+    if payload.get("emManutencao"):
+        if ativo.manutencao is None:
+            ativo.manutencao = {"desde": payload.get("desde"), "origem": payload.get("origem")}
+            log.info("[MANUTENCAO] %s restaurada do broker", entity_id)
+    else:
+        ativo.manutencao = None
+
+
+def limite_janela(ativo, agora):
+    referencia = ativo.relogio or agora
+    return referencia - timedelta(seconds=JANELA_S)
+
+
+def temperaturas(ativo, limite, agora=None):
+    if ativo.tem_temperatura:
+        return ativo.temp
+    fonte = ativos.get(ativo.temperatura_de) if ativo.temperatura_de else None
+    if fonte is not None and fonte.tem_temperatura:
+        limite_fonte = limite_janela(fonte, agora) if agora is not None else limite
+        return [x for x in fonte.temp if x[0] >= limite_fonte]
+    return None
 
 
 def avaliar(ativo, agora):
     """Regra de degradação sustentada (atv02.md, questão 9)."""
-    limite = agora - timedelta(seconds=JANELA_S)
+    limite = limite_janela(ativo, agora)
     ativo.vib = [x for x in ativo.vib if x[0] >= limite]
     ativo.temp = [x for x in ativo.temp if x[0] >= limite]
+
+    if ativo.manutencao is not None:
+        return "MANUTENCAO", {}
 
     if ativo.ultimo_evento is None or (agora - ativo.ultimo_evento).total_seconds() > SILENCIO_S:
         return "SEM_COMUNICACAO", {}
 
-    if len(ativo.vib) < MIN_VIB or len(ativo.temp) < MIN_TEMP:
+    temps = temperaturas(ativo, limite, agora)
+    if len(ativo.vib) < MIN_VIB or (temps is not None and len(temps) < MIN_TEMP):
         return "DADOS_INSUFICIENTES", {}
 
     if ativo.estado_operacional == "DESLIGADA":
@@ -105,23 +198,29 @@ def avaliar(ativo, agora):
 
     rms = [d["rms_resultante"] for _, d in ativo.vib]
     curtoses = [d["curtose"] for _, d in ativo.vib]
-    delta_t = mean(d["delta_t"] for _, d in ativo.temp[-AMOSTRAS_DELTA_T:])
+    delta_t = mean(d["delta_t"] for _, d in temps[-AMOSTRAS_DELTA_T:]) if temps is not None else None
 
     if ativo.baseline is None:
-        # primeira janela válida vira a linha de base do ativo (sem camada de
-        # nuvem para reajustá-la nesta POC — ver README)
-        ativo.baseline = {"rms": median(rms), "delta_t": delta_t}
+        ativo.baseline = {"rms": max(median(rms), RMS_BASE_MIN), "delta_t": delta_t}
         return "NORMAL", {}
 
     base = ativo.baseline
+    if base["delta_t"] is None and delta_t is not None:
+        base["delta_t"] = delta_t
     rms_norm = median(rms) / base["rms"]
     curtose_max = max(curtoses)
     excedentes = sum(1 for r in rms if r > RMS_EXCEDENTE_MULT * base["rms"])
-    metricas = {"rmsNorm": round(rms_norm, 3), "curtoseMax": curtose_max, "deltaT": round(delta_t, 2)}
+    _, ultima = max(ativo.vib, key=lambda x: x[0])
+    metricas = {"rmsNorm": round(ultima["rms_resultante"] / base["rms"], 3), "curtoseMax": curtose_max}
+    termico_critico = termico_atencao = False
+    if delta_t is not None:
+        metricas["deltaT"] = round(delta_t, 2)
+        termico_critico = delta_t >= base["delta_t"] + DELTA_T_CRITICO
+        termico_atencao = delta_t >= base["delta_t"] + DELTA_T_ATENCAO
 
-    if rms_norm >= RMS_NORM_CRITICO and (curtose_max >= CURTOSE_CRITICO or delta_t >= base["delta_t"] + DELTA_T_CRITICO):
+    if rms_norm >= RMS_NORM_CRITICO and (curtose_max >= CURTOSE_CRITICO or termico_critico):
         return "CRITICO", metricas
-    if excedentes >= EXCEDENTE_FRACAO * len(rms) or delta_t >= base["delta_t"] + DELTA_T_ATENCAO:
+    if excedentes >= EXCEDENTE_FRACAO * len(rms) or termico_atencao:
         return "ATENCAO", metricas
     return "NORMAL", metricas
 
@@ -140,6 +239,17 @@ def ciclo(cliente):
             db.gravar_decisao(ativo.entity_id, decisao, agora, metricas)
 
 
+def conectar(cliente, espera_s=3):
+    while True:
+        try:
+            cliente.connect(MQTT_HOST, MQTT_PORTA, keepalive=60)
+            return
+        except OSError as e:
+            log.warning("broker %s:%d indisponível (%s); nova tentativa em %d s",
+                        MQTT_HOST, MQTT_PORTA, e, espera_s)
+            time.sleep(espera_s)
+
+
 def main():
     db.iniciar()
     cliente = mqtt.Client(client_id="consumidor-marco2",
@@ -147,7 +257,7 @@ def main():
     cliente.username_pw_set(MQTT_USUARIO, MQTT_SENHA)
     cliente.on_connect = ao_conectar
     cliente.on_message = ao_receber
-    cliente.connect(MQTT_HOST, MQTT_PORTA, keepalive=60)
+    conectar(cliente)
     cliente.loop_start()
     log.info("consumidor rodando, broker %s:%d", MQTT_HOST, MQTT_PORTA)
     try:

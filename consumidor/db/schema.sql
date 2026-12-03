@@ -42,7 +42,7 @@ CREATE INDEX IF NOT EXISTS medicoes_temperatura_entity_ts ON medicoes_temperatur
 CREATE TABLE IF NOT EXISTS decisoes (
     ts          TIMESTAMPTZ NOT NULL,
     entity_id   TEXT        NOT NULL,
-    decisao     TEXT        NOT NULL,   -- NORMAL, ATENCAO, CRITICO, SEM_COMUNICACAO, DADOS_INSUFICIENTES, NAO_AVALIAVEL
+    decisao     TEXT        NOT NULL,   -- NORMAL, ATENCAO, CRITICO, SEM_COMUNICACAO, DADOS_INSUFICIENTES, NAO_AVALIAVEL, MANUTENCAO
     rms_norm    DOUBLE PRECISION,
     curtose_max DOUBLE PRECISION,
     delta_t     DOUBLE PRECISION,
