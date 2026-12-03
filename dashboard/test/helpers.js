@@ -17,11 +17,18 @@ function carregarDashboard() {
   const cliente = {
     on: (ev, fn) => { handlers[ev] = fn; },
     subscribe: (t) => { cliente.inscrito = t; },
+    connected: true,
+    publicados: [],
+    publish: (topico, payload, opts) => { cliente.publicados.push({ topico, payload: JSON.parse(payload), opts }); },
   };
   w.mqtt = { connect: (url, opts) => { w.mqttArgs = { url, opts }; return cliente; } };
 
   w.intervalos = [];
   w.setInterval = (fn) => { w.intervalos.push(fn); return 0; };
+
+  w.timeouts = [];
+  w.setTimeout = (fn) => { w.timeouts.push(fn); return w.timeouts.length; };
+  w.clearTimeout = (id) => { w.timeouts[id - 1] = null; };
 
   w.graficos = [];
   w.Chart = class {

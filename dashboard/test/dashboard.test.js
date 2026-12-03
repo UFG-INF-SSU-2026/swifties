@@ -46,7 +46,7 @@ test('mensagem cria card do ativo com métricas e classe de estado', () => {
   const card = doc.querySelector('.asset-card');
   assert.ok(card);
   assert.equal(card.querySelector('.asset-title').textContent, 'motor-1');
-  assert.equal(card.querySelector('.rms-val').textContent, '1x');
+  assert.equal(card.querySelector('.rms-val').textContent, '1×');
   assert.equal(card.querySelector('.temp-val').textContent, '5');
   assert.equal(card.querySelector('.curtose-val').textContent, '3');
   assert.equal(card.querySelector('.decisao-badge').textContent, app.CONFIG.DECISAO_META.NORMAL.label);
@@ -58,7 +58,7 @@ test('um card por ativo, reaproveitado nas mensagens seguintes', () => {
   const envia = (d) => handlers.message('t', Buffer.from(JSON.stringify(d)));
   envia(decisao()); envia(decisao()); envia(decisao({ entityId: 'motor-2' }));
   assert.equal(doc.querySelectorAll('.asset-card').length, 2);
-  assert.equal(w.graficos.length, 2);
+  assert.equal(w.graficos.length, 4);
   assert.equal(w.graficos[0].data.labels.length, 2);
 });
 
@@ -91,11 +91,10 @@ test('gráfico limitado a MAX_PONTOS', () => {
   for (let i = 0; i < app.CONFIG.MAX_PONTOS + 10; i++) {
     handlers.message('t', Buffer.from(JSON.stringify(decisao())));
   }
-  const g = w.graficos[0];
-  assert.equal(g.data.labels.length, app.CONFIG.MAX_PONTOS);
-  assert.equal(g.data.datasets[0].data.length, app.CONFIG.MAX_PONTOS);
-  assert.equal(g.data.datasets[0].pointBackgroundColor.length, app.CONFIG.MAX_PONTOS);
-  assert.equal(g.data.datasets[1].data.length, app.CONFIG.MAX_PONTOS);
+  for (const g of w.graficos) {
+    assert.equal(g.data.labels.length, app.CONFIG.MAX_PONTOS);
+    assert.equal(g.data.datasets[0].data.length, app.CONFIG.MAX_PONTOS);
+  }
 });
 
 test('métricas ausentes viram "--" e null no gráfico', () => {
@@ -106,6 +105,8 @@ test('métricas ausentes viram "--" e null no gráfico', () => {
   assert.equal(card.querySelector('.rms-val').textContent, '--');
   assert.equal(card.querySelector('.temp-val').textContent, '--');
   assert.equal(w.graficos[0].data.datasets[0].data[0], null);
+  assert.equal(w.graficos[1].data.datasets[0].data[0], null);
+  assert.equal(card.querySelector('.atual-rms').textContent, '--');
   assert.ok(card.classList.contains('state-desconectado'));
 });
 
@@ -138,4 +139,75 @@ test('card fica "desatualizado" sem mensagens e volta ao receber', () => {
 
   handlers.message('t', Buffer.from(JSON.stringify(decisao())));
   assert.ok(!card.classList.contains('desatualizado'));
+});
+
+test('resumo conta ativos por estado e esconde o aviso de vazio', () => {
+  const { doc, handlers } = carregarDashboard();
+  const envia = (d) => handlers.message('t', Buffer.from(JSON.stringify(d)));
+  assert.equal(doc.getElementById('vazio').hidden, false);
+  envia(decisao());
+  envia(decisao({ entityId: 'motor-2', decisao: 'CRITICO' }));
+  envia(decisao({ entityId: 'celular-ab', decisao: 'ATENCAO' }));
+  assert.equal(doc.getElementById('vazio').hidden, true);
+  assert.equal(doc.getElementById('n-total').textContent, '3');
+  assert.equal(doc.getElementById('n-normal').textContent, '1');
+  assert.equal(doc.getElementById('n-atencao').textContent, '1');
+  assert.equal(doc.getElementById('n-critico').textContent, '1');
+  envia(decisao({ entityId: 'motor-2', decisao: 'NORMAL' }));
+  assert.equal(doc.getElementById('n-critico').textContent, '0');
+  assert.ok(doc.getElementById('n-critico').classList.contains('zero'));
+});
+
+test('botão de manutenção publica o comando e espera a decisão do hub', () => {
+  const { doc, handlers, cliente } = carregarDashboard();
+  const envia = (d) => handlers.message('t', Buffer.from(JSON.stringify(d)));
+  envia(decisao());
+  const btn = doc.querySelector('.btn-manutencao');
+  assert.equal(btn.textContent, 'Iniciar manutenção');
+
+  btn.click();
+  assert.equal(cliente.publicados.length, 1);
+  const { topico, payload, opts } = cliente.publicados[0];
+  assert.equal(topico, 'app/motor-1/comando');
+  assert.equal(payload.acao, 'INICIAR_MANUTENCAO');
+  assert.match(payload.origem, /^dashboard_/);
+  assert.equal(opts.qos, 1);
+  assert.equal(btn.textContent, 'Aguardando o hub…');
+  assert.ok(btn.disabled);
+
+  envia(decisao({ decisao: 'MANUTENCAO' }));
+  assert.equal(btn.textContent, 'Encerrar manutenção');
+  assert.ok(!btn.disabled);
+  btn.click();
+  assert.equal(cliente.publicados[1].payload.acao, 'ENCERRAR_MANUTENCAO');
+});
+
+test('manutenção sem broker avisa; sem resposta do hub libera o botão', () => {
+  const { doc, handlers, cliente, w } = carregarDashboard();
+  handlers.message('t', Buffer.from(JSON.stringify(decisao())));
+  const btn = doc.querySelector('.btn-manutencao');
+  const hint = doc.querySelector('.manutencao-hint');
+
+  cliente.connected = false;
+  btn.click();
+  assert.equal(cliente.publicados.length, 0);
+  assert.equal(hint.textContent, 'Sem conexão com o broker.');
+
+  cliente.connected = true;
+  btn.click();
+  w.timeouts.filter(Boolean).at(-1)();
+  assert.equal(btn.textContent, 'Iniciar manutenção');
+  assert.match(hint.textContent, /não confirmou/);
+});
+
+test('gráfico sem dados mostra aviso e volta a aparecer com dois pontos', () => {
+  const { doc, handlers } = carregarDashboard();
+  const envia = (d) => handlers.message('t', Buffer.from(JSON.stringify(d)));
+  envia({ entityId: 'm', decisao: 'DADOS_INSUFICIENTES', timestamp: '2026-01-01T12:00:00Z' });
+  const [boxRms, boxTemp] = doc.querySelectorAll('.chart-box');
+  assert.ok(boxRms.classList.contains('sem-dados'));
+  envia(decisao({ entityId: 'm' }));
+  envia(decisao({ entityId: 'm', deltaT: null }));
+  assert.ok(!boxRms.classList.contains('sem-dados'));
+  assert.ok(boxTemp.classList.contains('sem-dados'));
 });

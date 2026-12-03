@@ -32,16 +32,21 @@ Interface Web de alta performance desenvolvida em JavaScript puro (Vanilla JS) p
 
 ## 📊 Matriz de Estados e Mapeamento Visual
 
-O dashboard reage às decisões do motor através da injeção limpa de classes CSS baseadas em `Set` para prevenir acúmulo ou conflitos de estilização:
+Mesma paleta e rótulos do app mobile, em tema claro. O estado aparece na barra lateral do card e no rótulo com um quadradinho colorido:
 
-| Estado (`decisao`) | Representação Visual | Classe CSS | Cor | Animação / Comportamento |
+| Estado (`decisao`) | Rótulo | Classe CSS | Cor | Comportamento |
 |---|---|---|---|---|
-| **`NORMAL`** | ✅ Normal | `.state-normal` | Verde (`#10b981`) | Borda e badge verdes |
-| **`ATENCAO`** | ⚠️ Atenção | `.state-atencao` | Amarelo (`#f59e0b`) | Borda e badge amarelos |
-| **`CRITICO`** | 🚨 Crítico | `.state-critico` | Vermelho (`#ef4444`) | Borda vermelha com animação *pulse/glow* |
-| **`SEM_COMUNICACAO`** | 📡 Sem Sinal | `.state-desconectado` | Laranja (`#f97316`) | Indicador de perda de link de telemetria |
-| **`DADOS_INSUFICIENTES`**| ⏳ Coletando Baseline | `.state-aguardando` | Azul (`#3b82f6`) | Fase de acumulação de amostras da janela |
-| **`NAO_AVALIAVEL`** | 🛑 Máquina Desligada | `.state-desligado` | Cinza (`#9ca3af`) | Cartão com opacidade reduzida |
+| **`NORMAL`** | Normal | `.state-normal` | `#2f9e6b` | — |
+| **`ATENCAO`** | Atenção | `.state-atencao` | `#d08a12` | — |
+| **`CRITICO`** | Crítico | `.state-critico` | `#d64545` | Borda inteira vermelha |
+| **`SEM_COMUNICACAO`** | Sem sinal | `.state-desconectado` | `#c0612b` | Perda de link de telemetria |
+| **`DADOS_INSUFICIENTES`**| Baseline | `.state-aguardando` | `#5b7bb5` | Acumulando amostras da janela |
+| **`NAO_AVALIAVEL`** | Desligada | `.state-desligado` | `#8a8f98` | Cartão com opacidade reduzida |
+| **`MANUTENCAO`** | Manutenção | `.state-manutencao` | `#7c6bb8` | Diagnóstico suspenso pelo app/dashboard |
+
+Cada card tem dois gráficos (Chart.js, sem suavização): **RMS normalizado**, com a linha tracejada da baseline (1,0×), e **ΔT carcaça − ambiente**. Um resumo no topo conta ativos normais, em atenção e críticos.
+
+**Manutenção:** o botão do card publica o mesmo comando do app em `app/<entityId>/comando` (`INICIAR_MANUTENCAO` / `ENCERRAR_MANUTENCAO`). O botão fica em "Aguardando o hub…" até a decisão do ativo mudar; sem resposta em 8 s, ele é liberado com um aviso.
 
 ---
 
@@ -61,6 +66,8 @@ A aplicação espera receber pacotes com a seguinte estrutura no tópico `consum
 ```
 
 *Nota: Atributos como `rmsNorm`, `curtoseMax` e `deltaT` são opcionais dependendo do estado (ex: omitidos em `SEM_COMUNICACAO` ou `NAO_AVALIAVEL`). O frontend trata valores ausentes exibindo `--`.*
+
+`rmsNorm` é o RMS da **última** medição dividido pela baseline, para o painel responder em segundos; o estado (`decisao`) continua exigindo degradação sustentada na janela de 30 s (mediana e fração de excedentes).
 
 ---
 
